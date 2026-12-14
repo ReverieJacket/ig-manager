@@ -14,6 +14,7 @@
  * POST /publicador/publicacoes/:id/resultado  - resultado do Instagram
  * POST /publicador/publicacoes/:id/comentarios - coleta de comentários
  * GET  /publicador/atrasadas | /proximas
+ * GET  /publicador/coletar             - posts para atualizar comentários/curtidas
  * GET  /publicador/tarefas             - pedidos pendentes
  * POST /publicador/tarefas/:id/pegar | /informar | /concluir
  * GET  /publicador/contas | /contas/:id
@@ -63,6 +64,10 @@ router.get("/publicacoes/:id/imagem", async (req, res) => {
 
 router.post("/publicacoes/:id/resultado", async (req, res) => {
     res.json(await servidor.registrarResultado(id(req), req.body || {}));
+});
+
+router.get("/coletar", async (req, res) => {
+    res.json({ itens: await servidor.paraColetar() });
 });
 
 router.post("/publicacoes/:id/comentarios", async (req, res) => {

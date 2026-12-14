@@ -38,6 +38,7 @@ function criarPortaLocal() {
         contasAtivas: () => servidor.contasAtivas(),
         contaParaConectar: (id) => servidor.contaParaConectar(id),
         definirSessao: (id, quando) => servidor.definirSessao(id, quando),
+        paraColetar: () => servidor.paraColetar(),
         salvarComentarios: (id, coleta) => servidor.salvarComentarios(id, coleta)
     };
 }

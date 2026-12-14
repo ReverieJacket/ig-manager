@@ -281,6 +281,50 @@ async function definirSessao(id, quando) {
 
 /* ------------------------------- comentários ----------------------------- */
 
+/** Coleta automática: só posts publicados nos últimos 30 dias. */
+const JANELA_COLETA_MS = 30 * 24 * 60 * 60 * 1000;
+/** Posts das últimas 48 h mudam mais: atualiza a cada 15 min; os outros, a cada 1 h. */
+const POST_RECENTE_MS = 48 * 60 * 60 * 1000;
+const COLETA_RECENTE_MS = 15 * 60 * 1000;
+const COLETA_ANTIGA_MS = 60 * 60 * 1000;
+/** Candidatos por rodada (o Publicador atualiza no máximo 3 e pula os que falharam há pouco). */
+const LIMITE_POR_RODADA = 10;
+
+/**
+ * Posts publicados cujos comentários e curtidas estão "velhos": o
+ * Publicador os atualiza sozinho, sem ninguém clicar em "Atualizar agora".
+ * Os que nunca foram coletados vêm primeiro.
+ *
+ * @param {number} [agora]
+ * @returns {Promise<Array<{id: number, conta_id: number, ig_codigo: string}>>}
+ */
+async function paraColetar(agora = Date.now()) {
+    const publicadas = await publicacoesRepository.listarPorStatus(STATUS.PUBLICADA);
+
+    const vencidas = publicadas.filter((p) => {
+        if (!p.ig_codigo || !p.conta_id) return false;
+        const idade = agora - new Date(p.data_hora).getTime();
+        if (!Number.isFinite(idade) || idade > JANELA_COLETA_MS) return false;
+
+        if (!p.comentarios_atualizado_em) return true;
+        const desde = agora - new Date(p.comentarios_atualizado_em).getTime();
+        return desde >= (idade <= POST_RECENTE_MS ? COLETA_RECENTE_MS : COLETA_ANTIGA_MS);
+    });
+
+    vencidas.sort((a, b) => {
+        const ta = a.comentarios_atualizado_em ? new Date(a.comentarios_atualizado_em).getTime() : 0;
+        const tb = b.comentarios_atualizado_em ? new Date(b.comentarios_atualizado_em).getTime() : 0;
+        return ta - tb;
+    });
+
+    return vencidas.slice(0, LIMITE_POR_RODADA).map((p) => ({
+        id: p.id,
+        conta_id: p.conta_id,
+        ig_codigo: p.ig_codigo,
+        status: p.status
+    }));
+}
+
 async function salvarComentarios(publicacaoId, coleta) {
     const publicacao = await publicacoesRepository.buscarPorId(Number(publicacaoId));
     if (!publicacao) throw new ErroHttp(404, "Publicação não encontrada.");
@@ -290,6 +334,7 @@ async function salvarComentarios(publicacaoId, coleta) {
 }
 
 module.exports = {
+    paraColetar,
     iniciar,
     sinalizar,
     desligar,

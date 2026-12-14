@@ -56,6 +56,8 @@ const config = {
         intervaloPublicacoesMs: 15 * 1000,
         intervaloTarefasMs: 4 * 1000,
         intervaloSinalMs: 30 * 1000,
+        /** De quanto em quanto tempo o Publicador procura posts para atualizar comentários e curtidas. */
+        intervaloColetaMs: 2 * 60 * 1000,
         /** Sem sinal há mais que isso: "Publicador desligado". */
         limiteSemSinalMs: 90 * 1000
     },
