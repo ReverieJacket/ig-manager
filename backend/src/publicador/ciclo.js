@@ -8,7 +8,9 @@
  * - a cada 4 s: executa os pedidos do site (conectar, desconectar,
  *   coletar comentários);
  * - a cada 30 s: grava o "sinal de vida" que o site usa para mostrar se o
- *   Publicador está ligado.
+ *   Publicador está ligado;
+ * - a cada 2 min: atualiza sozinho os comentários e as curtidas dos posts
+ *   publicados nos últimos 30 dias (sem precisar de "Atualizar agora").
  *
  * O acesso aos dados é uma "porta": direto no banco (`porta-local`) ou pelo
  * site com o login do administrador (`porta-remota`, app instalado). As
@@ -30,6 +32,11 @@ const automacao = require("./automacao");
 
 const log = criarLogger("Publicador");
 
+/** Coleta automática que falhou (ex.: perfil sem sessão aqui): espera antes de tentar de novo. */
+const ESPERA_APOS_FALHA_MS = 30 * 60 * 1000;
+/** Posts atualizados por rodada, para não segurar a fila do navegador que publica. */
+const COLETAS_POR_RODADA = 3;
+
 /** Tempo máximo esperando o login de uma conexão. */
 const LIMITE_CONEXAO_MS = 10 * 60 * 1000;
 
@@ -50,6 +57,9 @@ const estado = {
     publicando: false,
     repetirPublicacoes: false,
     lendoTarefas: false,
+    coletando: false,
+    /** Publicação → quando a coleta automática falhou (espera antes de tentar de novo). */
+    falhasColeta: new Map(),
     timers: [],
     tarefasEmAndamento: new Set()
 };
@@ -253,6 +263,50 @@ async function cicloTarefas() {
     }
 }
 
+/* --------------------------- Coleta automática --------------------------- */
+
+/**
+ * Atualiza comentários e curtidas dos posts "velhos", um por vez (a
+ * automação usa a mesma fila do navegador que publica). Um post com erro
+ * não trava os outros; sessão perdida para a rodada.
+ */
+async function cicloColeta() {
+    if (estado.coletando || !estado.porta?.paraColetar) return;
+    estado.coletando = true;
+
+    try {
+        const lista = await estado.porta.paraColetar();
+        const agora = Date.now();
+        let feitas = 0;
+
+        for (const publicacao of lista) {
+            if (!estado.ativo || feitas >= COLETAS_POR_RODADA) break;
+            const falhou = estado.falhasColeta.get(publicacao.id);
+            if (falhou && agora - falhou < ESPERA_APOS_FALHA_MS) continue;
+            feitas++;
+            try {
+                const coleta = await automacao.coletarComentarios(publicacao);
+                const resultado = await estado.porta.salvarComentarios(publicacao.id, coleta);
+                estado.falhasColeta.delete(publicacao.id);
+                log.info(`Comentários e curtidas atualizados sozinhos (publicação ${publicacao.id})`, {
+                    total: resultado?.total,
+                    curtidas: resultado?.curtidas ?? null
+                });
+            } catch (erro) {
+                if (erro?.sessao) throw erro;
+                estado.falhasColeta.set(publicacao.id, Date.now());
+                log.aviso(`Não foi possível atualizar a publicação ${publicacao.id}`, formatarErro(erro));
+            }
+        }
+    } catch (erro) {
+        // Site antigo sem a rota de coleta: só não atualiza sozinho.
+        if (erro?.status === 404) return;
+        tratarErroGeral(erro, "Falha na atualização automática de comentários");
+    } finally {
+        estado.coletando = false;
+    }
+}
+
 /* -------------------------------- Sessões -------------------------------- */
 
 /**
@@ -331,8 +385,11 @@ async function iniciar({ versao = "", porta } = {}) {
     repetir(cicloTarefas, config.publicador.intervaloTarefasMs);
     repetir(() => estado.porta.sinalizar().catch((e) => tratarErroGeral(e, "Falha ao enviar o sinal")), config.publicador.intervaloSinalMs);
     repetir(() => sincronizarSessoes().catch((e) => tratarErroGeral(e, "Falha ao sincronizar sessões")), 5 * 60 * 1000);
+    repetir(cicloColeta, config.publicador.intervaloColetaMs);
 
     cicloTarefas();
+    // Primeira coleta logo depois de ligar (sem atrapalhar as publicações vencidas).
+    setTimeout(() => { if (estado.ativo) cicloColeta(); }, 30 * 1000);
 
     // Envia ao Storage as imagens antigas deste computador (só com banco direto).
     if (estado.porta.tipo === "local") enviarImagensAntigas();
@@ -424,5 +481,5 @@ module.exports = {
     estaAtivo,
     ocupado,
     // Exportados para testes.
-    _interno: { tratarVencida, cicloPublicacoes, cicloTarefas, sincronizarSessoes, estado }
+    _interno: { tratarVencida, cicloPublicacoes, cicloTarefas, cicloColeta, sincronizarSessoes, estado }
 };

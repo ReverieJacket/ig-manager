@@ -96,6 +96,7 @@ function criarPortaRemota({ site, token, aoPerderSessao = () => {} }) {
         contasAtivas: async () => (await chamar("GET", "/publicador/contas")).itens,
         contaParaConectar: async (id) => (await chamar("GET", `/publicador/contas/${id}`)).conta,
         definirSessao: (id, quando) => chamar("POST", `/publicador/contas/${id}/sessao`, { salvaEm: quando || null }),
+        paraColetar: async () => (await chamar("GET", "/publicador/coletar")).itens,
         salvarComentarios: (id, coleta) => chamar("POST", `/publicador/publicacoes/${id}/comentarios`, coleta)
     };
 }

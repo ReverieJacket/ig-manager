@@ -8,6 +8,8 @@ import { coletarComentarios, listarComentarios } from "../api/comentarios";
 import { formatarCurtidas } from "../utils/formatadores";
 
 const POR_PAGINA = 30;
+/** Ao abrir os comentários, coleta de novo se a última foi há mais que isso. */
+const COLETA_AO_ABRIR_MS = 10 * 60 * 1000;
 
 /**
  * @param {import("vue").Ref<number|null>} publicacaoId - Publicação
@@ -161,8 +163,16 @@ export function useComentarios(publicacaoId) {
     }
   }
 
+  /** Ao abrir: se a última coleta é antiga (ou nunca houve), atualiza sozinho. */
+  async function abrir() {
+    await reiniciar();
+    if (erro.value || !publicacaoId.value) return;
+    const ultima = atualizadoEm.value ? new Date(atualizadoEm.value).getTime() : 0;
+    if (Date.now() - ultima > COLETA_AO_ABRIR_MS) coletar();
+  }
+
   watch(publicacaoId, (id) => {
-    if (id) reiniciar();
+    if (id) abrir();
   });
 
   watch(incluirRemovidos, () => {
